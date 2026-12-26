@@ -1,0 +1,1397 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Ruleta de la Suerte 3D</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js v0.128.0 clásico desde CDN (sin módulos ES ni importmap) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Fuente Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'sans-serif'],
+                    },
+                    colors: {
+                        apple: {
+                            light: '#f5f5f7',
+                            dark: '#000000',
+                            blue: '#0071e3',
+                            blueHover: '#0077ED',
+                        }
+                    }
+                }
+            }
+        };
+    </script>
+
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+            transition: background-color 0.35s ease, color 0.35s ease;
+        }
+
+        /* Paneles con efecto cristal estilo Apple */
+        .glass-panel {
+            backdrop-filter: blur(24px);
+            -webkit-backdrop-filter: blur(24px);
+            border: 1px solid rgba(255, 255, 255, 0.14);
+        }
+        html:not(.dark) .glass-panel {
+            border: 1px solid rgba(0, 0, 0, 0.08);
+        }
+
+        #canvas-container {
+            position: fixed;
+            inset: 0;
+            z-index: 1;
+            touch-action: none;
+        }
+
+        /* Canvas de fuegos artificiales dentro del modal de ganador */
+        #fireworks-canvas {
+            position: fixed;
+            inset: 0;
+            z-index: 51;
+            pointer-events: none;
+        }
+
+        /* Slider minimalista */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            height: 6px;
+            border-radius: 9999px;
+            background: rgba(120, 120, 128, 0.28);
+            outline: none;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: #0071e3;
+            cursor: pointer;
+            box-shadow: 0 2px 6px rgba(0, 113, 227, 0.45);
+            border: 2px solid #ffffff;
+            transition: transform 0.15s ease;
+        }
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.12);
+        }
+        input[type="range"]::-moz-range-thumb {
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: #0071e3;
+            cursor: pointer;
+            box-shadow: 0 2px 6px rgba(0, 113, 227, 0.45);
+            border: 2px solid #ffffff;
+        }
+
+        /* Scrollbar sutil */
+        ::-webkit-scrollbar {
+            width: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(128, 128, 128, 0.35);
+            border-radius: 9999px;
+        }
+
+        @keyframes modalIn {
+            0% { opacity: 0; transform: scale(0.94) translateY(12px); }
+            100% { opacity: 1; transform: scale(1) translateY(0); }
+        }
+        .animate-modal {
+            animation: modalIn 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+    </style>
+</head>
+<body class="bg-apple-light text-gray-900 dark:bg-apple-dark dark:text-gray-100 antialiased">
+
+    <!-- Escena 3D -->
+    <div id="canvas-container"></div>
+
+    <!-- Barra superior flotante -->
+    <header class="fixed top-0 left-0 right-0 z-20 flex items-center justify-between px-4 sm:px-6 py-4 pointer-events-none">
+        <!-- Estado actual -->
+        <div class="glass-panel bg-white/75 dark:bg-zinc-900/75 px-4 py-2 rounded-full shadow-sm pointer-events-auto flex items-center gap-2.5">
+            <span id="status-dot" class="w-2.5 h-2.5 rounded-full bg-gray-400"></span>
+            <h1 class="text-sm font-semibold tracking-tight">Ruleta 3D</h1>
+            <span id="counter-badge" class="text-xs px-2 py-0.5 rounded-full bg-black/5 dark:bg-white/10 text-gray-600 dark:text-gray-300 font-medium">
+                0 / 0
+            </span>
+        </div>
+
+        <!-- Botones derecha: Sonido y Engrane -->
+        <div class="flex items-center gap-2 pointer-events-auto">
+            <button id="btn-sound" type="button" title="Sonido" class="glass-panel bg-white/75 dark:bg-zinc-900/75 p-2.5 rounded-full shadow-sm hover:scale-105 active:scale-95 transition">
+                <svg id="icon-sound-on" class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5z"></path>
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M15.54 8.46a5 5 0 010 7.07M19.07 4.93a10 10 0 010 14.14"></path>
+                </svg>
+                <svg id="icon-sound-off" class="w-5 h-5 hidden text-gray-400" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5z"></path>
+                    <line x1="23" y1="9" x2="17" y2="15"></line>
+                    <line x1="17" y1="9" x2="23" y2="15"></line>
+                </svg>
+            </button>
+
+            <!-- Botón circular de Configuración (Engrane) -->
+            <button id="btn-settings" type="button" title="Configurar regalos" class="glass-panel bg-white/75 dark:bg-zinc-900/75 p-2.5 rounded-full shadow-sm hover:scale-105 active:scale-95 transition text-apple-blue">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path>
+                    <circle cx="12" cy="12" r="3"></circle>
+                </svg>
+            </button>
+        </div>
+    </header>
+
+    <!-- Aviso flotante cuando no hay regalos -->
+    <div id="empty-overlay" class="fixed inset-x-0 bottom-28 z-20 flex justify-center px-4 pointer-events-none transition-opacity duration-300">
+        <button id="btn-empty-open" type="button" class="pointer-events-auto glass-panel bg-white/85 dark:bg-zinc-900/85 px-5 py-2.5 rounded-full shadow-md text-sm text-gray-700 dark:text-gray-200 hover:scale-105 active:scale-95 transition flex items-center gap-2">
+            <span>Sin regalos. Pulsa el</span>
+            <span class="text-apple-blue font-semibold">⚙️ engrane</span>
+            <span>para agregar</span>
+        </button>
+    </div>
+
+    <!-- Botón principal inferior: GIRAR -->
+    <div class="fixed bottom-6 sm:bottom-8 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center gap-2 w-full px-4 pointer-events-none">
+        <button id="btn-spin" type="button" disabled class="pointer-events-auto w-full max-w-xs sm:w-auto px-14 py-4 sm:py-3.5 rounded-full bg-apple-blue hover:bg-apple-blueHover active:scale-95 text-white font-semibold tracking-wide text-base shadow-lg shadow-blue-500/25 transition disabled:opacity-40 disabled:cursor-not-allowed">
+            GIRAR
+        </button>
+    </div>
+
+    <!-- MODAL DE CONFIGURACIÓN (Hoja inferior en móvil, modal elegante en PC) -->
+    <div id="settings-modal" class="fixed inset-0 z-40 hidden items-end sm:items-center justify-center bg-black/45 backdrop-blur-sm p-0 sm:p-4">
+        <div class="animate-modal glass-panel bg-white/95 dark:bg-zinc-900/95 w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+            <!-- Cabecera -->
+            <div class="flex items-center justify-between px-6 py-4 border-b border-black/10 dark:border-white/10">
+                <h2 class="text-lg font-semibold tracking-tight">Configuración</h2>
+                <button id="btn-close-settings" type="button" class="p-1.5 rounded-full hover:bg-black/10 dark:hover:bg-white/10 transition">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"></path>
+                    </svg>
+                </button>
+            </div>
+
+            <!-- Apariencia (Claro / Oscuro / Automático) -->
+            <div class="px-6 py-3 border-b border-black/10 dark:border-white/10 flex items-center justify-between gap-3">
+                <span class="text-xs font-medium text-gray-500 dark:text-gray-400">Apariencia</span>
+                <div class="flex items-center gap-1 p-1 rounded-xl bg-black/5 dark:bg-white/10">
+                    <button type="button" data-theme="light" class="theme-btn px-3 py-1.5 rounded-lg text-xs font-medium transition">Claro</button>
+                    <button type="button" data-theme="dark" class="theme-btn px-3 py-1.5 rounded-lg text-xs font-medium transition">Oscuro</button>
+                    <button type="button" data-theme="auto" class="theme-btn px-3 py-1.5 rounded-lg text-xs font-medium transition">Auto</button>
+                </div>
+            </div>
+
+            <!-- Duración del giro configurable (desplegable de 1 a 99 segundos) -->
+            <div class="px-6 py-3.5 border-b border-black/10 dark:border-white/10 flex items-center justify-between gap-3">
+                <label for="select-spin-duration" class="text-xs font-medium text-gray-500 dark:text-gray-400">Duración del giro (segundos)</label>
+                <div class="relative">
+                    <select id="select-spin-duration" class="appearance-none bg-black/5 dark:bg-white/10 text-gray-900 dark:text-gray-100 text-sm font-semibold pl-4 pr-9 py-1.5 rounded-xl border border-transparent focus:border-apple-blue outline-none cursor-pointer transition">
+                        <!-- Opciones generadas dinámicamente del 1 al 99 -->
+                    </select>
+                    <svg class="w-4 h-4 text-gray-500 dark:text-gray-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"></path>
+                    </svg>
+                </div>
+            </div>
+
+            <!-- Formulario para agregar regalo -->
+            <form id="form-add-gift" class="p-5 border-b border-black/10 dark:border-white/10 space-y-3">
+                <div class="flex flex-col sm:flex-row gap-3">
+                    <div class="flex-1">
+                        <label for="input-gift-name" class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Nombre del regalo</label>
+                        <input id="input-gift-name" type="text" required maxlength="30" placeholder="Ej. Espejo, Bocina..."
+                            class="w-full px-3.5 py-2.5 rounded-xl bg-black/5 dark:bg-white/10 border border-transparent focus:border-apple-blue outline-none text-sm transition">
+                    </div>
+                    <div class="w-full sm:w-32">
+                        <label for="input-gift-qty" class="block text-xs font-medium text-gray-500 dark:text-gray-400 mb-1">Repeticiones / Peso</label>
+                        <input id="input-gift-qty" type="number" min="1" max="30" step="1" value="1" required
+                            class="w-full px-3.5 py-2.5 rounded-xl bg-black/5 dark:bg-white/10 border border-transparent focus:border-apple-blue outline-none text-sm text-center font-medium transition">
+                    </div>
+                </div>
+                <button type="submit" class="w-full py-2.5 rounded-xl bg-apple-blue hover:bg-apple-blueHover text-white font-medium text-sm transition active:scale-[0.99]">
+                    Agregar regalo
+                </button>
+            </form>
+
+            <!-- Lista de regalos -->
+            <div id="gifts-list" class="flex-1 overflow-y-auto p-5 space-y-2.5"></div>
+
+            <!-- Pie del modal -->
+            <div class="px-6 py-3.5 border-t border-black/10 dark:border-white/10 space-y-3 bg-black/[0.02] dark:bg-white/[0.02]">
+                <!-- Respaldo de datos (JSON) -->
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="text-xs font-medium text-gray-500 dark:text-gray-400">Respaldo de datos (JSON)</span>
+                    <div class="flex items-center gap-2">
+                        <button id="btn-export-json" type="button" class="px-3 py-1.5 rounded-xl text-xs font-medium bg-apple-blue/15 text-apple-blue hover:bg-apple-blue/25 transition">
+                            Exportar JSON
+                        </button>
+                        <button id="btn-import-json" type="button" class="px-3 py-1.5 rounded-xl text-xs font-medium bg-black/5 dark:bg-white/10 text-gray-700 dark:text-gray-200 hover:bg-black/10 dark:hover:bg-white/15 transition">
+                            Importar JSON
+                        </button>
+                        <input id="input-import-json" type="file" accept=".json,application/json" class="hidden">
+                    </div>
+                </div>
+                <p id="backup-feedback" class="text-[11px] hidden"></p>
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-black/10 dark:border-white/10">
+                    <button id="btn-reset-locks" type="button" class="px-4 py-2 rounded-xl text-xs font-medium bg-amber-500/15 text-amber-600 dark:text-amber-400 hover:bg-amber-500/25 transition">
+                        Reiniciar bloqueos
+                    </button>
+                    <button id="btn-clear-all" type="button" class="px-4 py-2 rounded-xl text-xs font-medium bg-red-500/15 text-red-600 dark:text-red-400 hover:bg-red-500/25 transition">
+                        Limpiar todo
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL DE GANADOR CON FUEGOS ARTIFICIALES -->
+    <div id="winner-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/65 backdrop-blur-sm p-4">
+        <!-- Canvas 2D de fuegos artificiales superpuesto dentro/detrás de la tarjeta -->
+        <canvas id="fireworks-canvas"></canvas>
+
+        <div class="relative z-[52] animate-modal glass-panel bg-white/95 dark:bg-zinc-900/95 w-full max-w-sm rounded-3xl p-7 text-center shadow-2xl border border-white/20">
+            <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-lg text-white text-3xl">
+                🎆
+            </div>
+            <p class="text-xs uppercase tracking-widest text-gray-500 dark:text-gray-400 font-semibold mb-1">¡Premio ganado!</p>
+            <h3 id="winner-name" class="text-2xl font-bold tracking-tight mb-2 break-words">Regalo</h3>
+            <p class="text-xs text-gray-500 dark:text-gray-400 mb-6">Todas las repeticiones de este regalo ahora están bloqueadas en negro y ya no podrán volver a salir.</p>
+            <button id="btn-close-winner" type="button" class="w-full py-3 rounded-2xl bg-apple-blue hover:bg-apple-blueHover text-white font-semibold text-sm transition active:scale-95">
+                Continuar
+            </button>
+        </div>
+    </div>
+
+    <!-- MODAL: TODOS LOS PREMIOS BLOQUEADOS -->
+    <div id="all-locked-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 backdrop-blur-sm p-4">
+        <div class="animate-modal glass-panel bg-white/95 dark:bg-zinc-900/95 w-full max-w-sm rounded-3xl p-7 text-center shadow-2xl">
+            <div class="w-14 h-14 mx-auto mb-4 rounded-2xl bg-zinc-200 dark:bg-white/10 flex items-center justify-center text-2xl">
+                🔒
+            </div>
+            <h3 class="text-xl font-bold tracking-tight mb-2">Todos los premios ya salieron</h3>
+            <p class="text-sm text-gray-500 dark:text-gray-400 mb-6">Todos los regalos de la ruleta están bloqueados. Puedes reiniciar los bloqueos o abrir la configuración.</p>
+            <div class="flex flex-col gap-2.5">
+                <button id="btn-quick-reset" type="button" class="w-full py-3 rounded-2xl bg-apple-blue hover:bg-apple-blueHover text-white font-semibold text-sm transition">
+                    Reiniciar bloqueos
+                </button>
+                <button id="btn-quick-settings" type="button" class="w-full py-3 rounded-2xl bg-black/5 dark:bg-white/10 hover:bg-black/10 dark:hover:bg-white/15 font-medium text-sm transition">
+                    Abrir configuración
+                </button>
+                <button id="btn-close-all-locked" type="button" class="w-full py-2 text-xs text-gray-500 hover:underline">
+                    Cerrar
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        (function () {
+            'use strict';
+
+            /* =========================================================
+             * ESTADO GLOBAL (Inicia vacío, sin regalos por defecto)
+             * ========================================================= */
+            const COLOR_PALETTE = [
+                '#007AFF', '#34C759', '#FF9500', '#FF2D55', '#AF52DE',
+                '#5856D6', '#00C7BE', '#FF3B30', '#30B0C7', '#A2845E'
+            ];
+
+            // gifts: [{ id, name, weight, color, blocked }]
+            let gifts = [];
+            // slices: [{ giftId, name, color }]
+            let slices = [];
+
+            let isSpinning = false;
+            let soundEnabled = true;
+            let spinDurationSeconds = 5; // Configurable de 2 a 15 segundos
+            let currentAngle = 0; // radianes
+            let lastPassedSlice = -1;
+            let themeMode = 'dark'; // 'light' | 'dark' | 'auto'
+            let isDarkActive = true;
+
+            /* =========================================================
+             * PERSISTENCIA LOCAL (Preserva datos de versiones previas)
+             * ========================================================= */
+            const STORAGE_KEYS = {
+                gifts: 'ruleta3d_gifts',
+                duration: 'ruleta3d_spin_duration',
+                theme: 'ruleta3d_theme'
+            };
+
+            function saveState() {
+                try {
+                    localStorage.setItem(STORAGE_KEYS.gifts, JSON.stringify(gifts));
+                    localStorage.setItem(STORAGE_KEYS.duration, String(spinDurationSeconds));
+                    localStorage.setItem(STORAGE_KEYS.theme, themeMode);
+                } catch (e) {}
+            }
+
+            function loadState() {
+                try {
+                    const savedGifts = localStorage.getItem(STORAGE_KEYS.gifts);
+                    if (savedGifts) {
+                        const parsed = JSON.parse(savedGifts);
+                        if (Array.isArray(parsed)) {
+                            gifts = parsed.map((g, i) => ({
+                                id: g.id || ('gift_' + Date.now() + '_' + i),
+                                name: String(g.name || 'Regalo'),
+                                weight: Math.max(1, Math.min(99, parseInt(g.weight, 10) || 1)),
+                                color: g.color || COLOR_PALETTE[i % COLOR_PALETTE.length],
+                                blocked: Boolean(g.blocked)
+                            }));
+                        }
+                    }
+
+                    const savedDuration = localStorage.getItem(STORAGE_KEYS.duration);
+                    if (savedDuration !== null) {
+                        const parsedDur = parseInt(savedDuration, 10);
+                        if (!isNaN(parsedDur)) {
+                            spinDurationSeconds = Math.max(1, Math.min(99, parsedDur));
+                        }
+                    }
+
+                    const savedTheme = localStorage.getItem(STORAGE_KEYS.theme);
+                    if (savedTheme === 'light' || savedTheme === 'dark' || savedTheme === 'auto') {
+                        themeMode = savedTheme;
+                    }
+                } catch (e) {}
+            }
+
+            function showBackupFeedback(message, isError) {
+                const el = document.getElementById('backup-feedback');
+                if (!el) return;
+                el.textContent = message;
+                el.className = `text-[11px] font-medium ${isError ? 'text-red-500' : 'text-emerald-600 dark:text-emerald-400'}`;
+                el.classList.remove('hidden');
+                clearTimeout(showBackupFeedback._timer);
+                showBackupFeedback._timer = setTimeout(() => {
+                    el.classList.add('hidden');
+                }, 4000);
+            }
+
+            /* =========================================================
+             * AUDIO (Web Audio API)
+             * ========================================================= */
+            let audioCtx = null;
+
+            function ensureAudio() {
+                try {
+                    if (!audioCtx) {
+                        const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+                        if (AudioContextClass) {
+                            audioCtx = new AudioContextClass();
+                        }
+                    }
+                    if (audioCtx && audioCtx.state === 'suspended') {
+                        audioCtx.resume();
+                    }
+                } catch (e) {}
+            }
+
+            function playTick() {
+                if (!soundEnabled || !audioCtx) return;
+                try {
+                    const osc = audioCtx.createOscillator();
+                    const gain = audioCtx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(640, audioCtx.currentTime);
+                    osc.frequency.exponentialRampToValueAtTime(190, audioCtx.currentTime + 0.03);
+                    gain.gain.setValueAtTime(0.07, audioCtx.currentTime);
+                    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.035);
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+                    osc.start();
+                    osc.stop(audioCtx.currentTime + 0.04);
+                } catch (e) {}
+            }
+
+            function playWin() {
+                if (!soundEnabled || !audioCtx) return;
+                try {
+                    const notes = [523.25, 659.25, 783.99, 1046.5];
+                    notes.forEach((freq, i) => {
+                        const osc = audioCtx.createOscillator();
+                        const gain = audioCtx.createGain();
+                        osc.type = 'sine';
+                        const t0 = audioCtx.currentTime + i * 0.09;
+                        osc.frequency.setValueAtTime(freq, t0);
+                        gain.gain.setValueAtTime(0.09, t0);
+                        gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.42);
+                        osc.connect(gain);
+                        gain.connect(audioCtx.destination);
+                        osc.start(t0);
+                        osc.stop(t0 + 0.45);
+                    });
+                } catch (e) {}
+            }
+
+            /* =========================================================
+             * CONSTRUCCIÓN DE GAJOS (Intercalado round-robin)
+             * ========================================================= */
+            function buildSlices() {
+                const buckets = gifts.map(g => {
+                    const arr = [];
+                    for (let i = 0; i < g.weight; i++) {
+                        arr.push({
+                            giftId: g.id,
+                            name: g.name,
+                            color: g.color
+                        });
+                    }
+                    return arr;
+                });
+
+                const result = [];
+                let added = true;
+                while (added) {
+                    added = false;
+                    for (let i = 0; i < buckets.length; i++) {
+                        if (buckets[i].length > 0) {
+                            result.push(buckets[i].shift());
+                            added = true;
+                        }
+                    }
+                }
+                slices = result;
+            }
+
+            function isGiftBlocked(giftId) {
+                const gift = gifts.find(g => g.id === giftId);
+                return gift ? gift.blocked : false;
+            }
+
+            /* =========================================================
+             * THREE.JS 3D
+             * ========================================================= */
+            let scene, camera, renderer, wheelGroup, wheelFaceMesh, pointerMesh;
+            let isDragging = false;
+            let prevPointer = { x: 0, y: 0 };
+            let targetCamRot = { x: 0, y: 0 };
+            let currentCamRot = { x: 0, y: 0 };
+
+            function getSafeSize() {
+                return {
+                    w: Math.max(window.innerWidth || 0, 1),
+                    h: Math.max(window.innerHeight || 0, 1)
+                };
+            }
+
+            function adjustCameraForAspect() {
+                if (!camera) return;
+                const { w, h } = getSafeSize();
+                const aspect = w / h;
+                camera.aspect = aspect;
+
+                if (aspect < 0.65) {
+                    camera.position.set(0, 0.0, 14.5);
+                } else if (aspect < 0.85) {
+                    camera.position.set(0, 0.1, 12.2);
+                } else if (aspect < 1.1) {
+                    camera.position.set(0, 0.2, 10.5);
+                } else {
+                    camera.position.set(0, 0.35, 9.0);
+                }
+                camera.updateProjectionMatrix();
+            }
+
+            function initThree() {
+                const container = document.getElementById('canvas-container');
+                if (!container || typeof THREE === 'undefined') return;
+
+                const { w, h } = getSafeSize();
+
+                scene = new THREE.Scene();
+                camera = new THREE.PerspectiveCamera(42, w / h, 0.1, 100);
+                adjustCameraForAspect();
+
+                renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+                renderer.setSize(w, h);
+                renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+                container.appendChild(renderer.domElement);
+
+                // Iluminación
+                scene.add(new THREE.AmbientLight(0xffffff, 0.72));
+
+                const keyLight = new THREE.DirectionalLight(0xffffff, 0.9);
+                keyLight.position.set(5, 8, 9);
+                scene.add(keyLight);
+
+                const rimLight = new THREE.DirectionalLight(0x88bbff, 0.45);
+                rimLight.position.set(-6, -3, -5);
+                scene.add(rimLight);
+
+                // Grupo principal de la ruleta
+                wheelGroup = new THREE.Group();
+                scene.add(wheelGroup);
+
+                // Aro metálico exterior
+                const rimGeo = new THREE.TorusGeometry(2.86, 0.14, 24, 96);
+                const rimMat = new THREE.MeshStandardMaterial({
+                    color: 0xd1d5db,
+                    metalness: 0.85,
+                    roughness: 0.22
+                });
+                wheelGroup.add(new THREE.Mesh(rimGeo, rimMat));
+
+                // Parte trasera
+                const backGeo = new THREE.CylinderGeometry(2.85, 2.85, 0.22, 64);
+                backGeo.rotateX(Math.PI / 2);
+                const backMat = new THREE.MeshStandardMaterial({
+                    color: 0x1c1c1e,
+                    metalness: 0.5,
+                    roughness: 0.4
+                });
+                const backMesh = new THREE.Mesh(backGeo, backMat);
+                backMesh.position.z = -0.12;
+                wheelGroup.add(backMesh);
+
+                // Cara frontal con textura dinámica
+                const faceGeo = new THREE.CircleGeometry(2.76, 96);
+                const faceMat = new THREE.MeshStandardMaterial({
+                    map: createWheelTexture(),
+                    roughness: 0.35,
+                    metalness: 0.08
+                });
+                wheelFaceMesh = new THREE.Mesh(faceGeo, faceMat);
+                wheelFaceMesh.position.z = 0.01;
+                wheelGroup.add(wheelFaceMesh);
+
+                // Cubo central metálico
+                const hubGeo = new THREE.CylinderGeometry(0.4, 0.46, 0.28, 32);
+                hubGeo.rotateX(Math.PI / 2);
+                const hubMat = new THREE.MeshStandardMaterial({
+                    color: 0xf3f4f6,
+                    metalness: 0.9,
+                    roughness: 0.15
+                });
+                const hubMesh = new THREE.Mesh(hubGeo, hubMat);
+                hubMesh.position.z = 0.08;
+                wheelGroup.add(hubMesh);
+
+                // Indicador / Flecha fija superior
+                const pointerGeo = new THREE.ConeGeometry(0.24, 0.65, 4);
+                pointerGeo.rotateZ(Math.PI);
+                const pointerMat = new THREE.MeshStandardMaterial({
+                    color: 0xff3b30,
+                    metalness: 0.3,
+                    roughness: 0.25
+                });
+                pointerMesh = new THREE.Mesh(pointerGeo, pointerMat);
+                pointerMesh.position.set(0, 2.98, 0.28);
+                scene.add(pointerMesh);
+
+                // Soporte / Pedestal
+                const poleMat = new THREE.MeshStandardMaterial({
+                    color: 0x3a3a3c,
+                    metalness: 0.8,
+                    roughness: 0.3
+                });
+                const poleMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, 2.4, 24), poleMat);
+                poleMesh.position.set(0, -2.45, -0.35);
+                scene.add(poleMesh);
+
+                const baseMesh = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.7, 0.18, 48), poleMat);
+                baseMesh.position.set(0, -3.65, -0.2);
+                scene.add(baseMesh);
+
+                // Interacción de cámara con arrastre
+                container.addEventListener('pointerdown', (e) => {
+                    isDragging = true;
+                    prevPointer = { x: e.clientX, y: e.clientY };
+                });
+                window.addEventListener('pointermove', (e) => {
+                    if (!isDragging) return;
+                    const dx = e.clientX - prevPointer.x;
+                    const dy = e.clientY - prevPointer.y;
+                    targetCamRot.y = Math.max(-0.45, Math.min(0.45, targetCamRot.y + dx * 0.004));
+                    targetCamRot.x = Math.max(-0.35, Math.min(0.35, targetCamRot.x + dy * 0.004));
+                    prevPointer = { x: e.clientX, y: e.clientY };
+                });
+                window.addEventListener('pointerup', () => { isDragging = false; });
+                window.addEventListener('pointercancel', () => { isDragging = false; });
+
+                // Doble clic en el fondo para pantalla completa
+                container.addEventListener('dblclick', toggleFullscreen);
+
+                // Doble toque en móvil para pantalla completa
+                let lastTap = 0;
+                container.addEventListener('touchend', () => {
+                    const now = Date.now();
+                    if (now - lastTap < 300) {
+                        toggleFullscreen();
+                    }
+                    lastTap = now;
+                });
+
+                window.addEventListener('resize', onResize);
+                animate();
+            }
+
+            function toggleFullscreen() {
+                try {
+                    if (!document.fullscreenElement) {
+                        document.documentElement.requestFullscreen && document.documentElement.requestFullscreen();
+                    } else {
+                        document.exitFullscreen && document.exitFullscreen();
+                    }
+                } catch (e) {}
+            }
+
+            function onResize() {
+                if (!renderer || !camera) return;
+                const { w, h } = getSafeSize();
+                adjustCameraForAspect();
+                renderer.setSize(w, h);
+                if (fwCanvas) {
+                    fwCanvas.width = w;
+                    fwCanvas.height = h;
+                }
+            }
+
+            function animate() {
+                requestAnimationFrame(animate);
+                if (!renderer || !scene || !camera) return;
+
+                currentCamRot.x += (targetCamRot.x - currentCamRot.x) * 0.08;
+                currentCamRot.y += (targetCamRot.y - currentCamRot.y) * 0.08;
+
+                if (wheelGroup) {
+                    wheelGroup.rotation.x = currentCamRot.x;
+                    wheelGroup.rotation.y = currentCamRot.y;
+                }
+                if (pointerMesh) {
+                    pointerMesh.rotation.z += (0 - pointerMesh.rotation.z) * 0.2;
+                }
+
+                renderer.render(scene, camera);
+            }
+
+            function truncateText(text, max) {
+                return text.length > max ? text.slice(0, max - 1) + '…' : text;
+            }
+
+            function createWheelTexture() {
+                const size = 1024;
+                const canvas = document.createElement('canvas');
+                canvas.width = size;
+                canvas.height = size;
+                const ctx = canvas.getContext('2d');
+                const cx = size / 2;
+                const cy = size / 2;
+                const radius = size / 2 - 8;
+
+                ctx.clearRect(0, 0, size, size);
+
+                if (slices.length === 0) {
+                    const grad = ctx.createRadialGradient(cx, cy, 40, cx, cy, radius);
+                    if (isDarkActive) {
+                        grad.addColorStop(0, '#2c2c2e');
+                        grad.addColorStop(1, '#141416');
+                    } else {
+                        grad.addColorStop(0, '#ffffff');
+                        grad.addColorStop(1, '#e5e7eb');
+                    }
+                    ctx.fillStyle = grad;
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    ctx.strokeStyle = isDarkActive ? 'rgba(255,255,255,0.09)' : 'rgba(0,0,0,0.08)';
+                    ctx.lineWidth = 4;
+                    ctx.beginPath();
+                    ctx.arc(cx, cy, radius - 34, 0, Math.PI * 2);
+                    ctx.stroke();
+
+                    ctx.fillStyle = isDarkActive ? '#8e8e93' : '#6b7280';
+                    ctx.font = '600 38px Inter, sans-serif';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText('Ruleta vacía', cx, cy - 125);
+                    ctx.font = '400 26px Inter, sans-serif';                    
+                } else {
+                    const sliceAngle = (Math.PI * 2) / slices.length;
+                    for (let i = 0; i < slices.length; i++) {
+                        const s = slices[i];
+                        const blocked = isGiftBlocked(s.giftId);
+                        const startAngle = -Math.PI / 2 + i * sliceAngle;
+                        const endAngle = startAngle + sliceAngle;
+
+                        ctx.beginPath();
+                        ctx.moveTo(cx, cy);
+                        ctx.arc(cx, cy, radius, startAngle, endAngle);
+                        ctx.closePath();
+
+                        // Bloqueado = negro sólido (#0a0a0a)
+                        ctx.fillStyle = blocked ? '#0a0a0a' : s.color;
+                        ctx.fill();
+
+                        ctx.lineWidth = 4;
+                        ctx.strokeStyle = isDarkActive ? '#1c1c1e' : '#ffffff';
+                        ctx.stroke();
+
+                        ctx.save();
+                        ctx.translate(cx, cy);
+                        ctx.rotate(startAngle + sliceAngle / 2);
+                        ctx.textAlign = 'right';
+                        ctx.textBaseline = 'middle';
+
+                        const fontSize = Math.max(18, Math.min(40, Math.floor(420 / slices.length)));
+                        ctx.font = `600 ${fontSize}px Inter, sans-serif`;
+
+                        if (blocked) {
+                            ctx.fillStyle = '#52525b';
+                            ctx.fillText(truncateText(s.name, 14), radius - 42, 0);
+                        } else {
+                            ctx.fillStyle = '#ffffff';
+                            ctx.shadowColor = 'rgba(0,0,0,0.35)';
+                            ctx.shadowBlur = 4;
+                            ctx.fillText(truncateText(s.name, 16), radius - 42, 0);
+                        }
+                        ctx.restore();
+                    }
+                }
+
+                const texture = new THREE.CanvasTexture(canvas);
+                texture.anisotropy = 8;
+                return texture;
+            }
+
+            function refreshWheelTexture() {
+                if (!wheelFaceMesh) return;
+                const oldMap = wheelFaceMesh.material.map;
+                wheelFaceMesh.material.map = createWheelTexture();
+                wheelFaceMesh.material.needsUpdate = true;
+                if (oldMap) oldMap.dispose();
+                updateStatusUI();
+            }
+
+            /* =========================================================
+             * GIRO 3D CON DURACIÓN CONFIGURABLE Y BLOQUEO TOTAL
+             * ========================================================= */
+            function spinWheel() {
+                if (isSpinning) return;
+                ensureAudio();
+
+                const availableGifts = gifts.filter(g => !g.blocked);
+                if (gifts.length === 0) return;
+
+                if (availableGifts.length === 0) {
+                    openModal('all-locked-modal');
+                    return;
+                }
+
+                const availableSliceIndices = [];
+                for (let i = 0; i < slices.length; i++) {
+                    if (!isGiftBlocked(slices[i].giftId)) {
+                        availableSliceIndices.push(i);
+                    }
+                }
+
+                if (availableSliceIndices.length === 0) {
+                    openModal('all-locked-modal');
+                    return;
+                }
+
+                isSpinning = true;
+                updateStatusUI();
+
+                // Selección aleatoria únicamente entre gajos de regalos NO bloqueados
+                const winningSliceIndex = availableSliceIndices[Math.floor(Math.random() * availableSliceIndices.length)];
+                const winningSlice = slices[winningSliceIndex];
+                const winningGift = gifts.find(g => g.id === winningSlice.giftId);
+
+                const sliceAngle = (Math.PI * 2) / slices.length;
+                const targetOffset = (winningSliceIndex + 0.5) * sliceAngle;
+                const currentMod = ((currentAngle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+                const deltaToTarget = (targetOffset - currentMod + Math.PI * 2) % (Math.PI * 2);
+
+                // Ajustar vueltas extra proporcionalmente a la duración elegida
+                const baseSpins = Math.max(4, Math.round(spinDurationSeconds * 1.15));
+                const extraSpins = (baseSpins + Math.floor(Math.random() * 2)) * Math.PI * 2;
+
+                const startAngle = currentAngle;
+                const endAngle = currentAngle + extraSpins + deltaToTarget;
+                const duration = spinDurationSeconds * 1000;
+                const startTime = performance.now();
+                lastPassedSlice = -1;
+
+                function step(now) {
+                    const elapsed = now - startTime;
+                    const t = Math.min(elapsed / duration, 1);
+                    const ease = 1 - Math.pow(1 - t, 3);
+
+                    currentAngle = startAngle + (endAngle - startAngle) * ease;
+                    if (wheelGroup) {
+                        wheelGroup.rotation.z = currentAngle;
+                    }
+
+                    const normalized = ((currentAngle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+                    const passed = Math.floor(normalized / sliceAngle);
+                    if (passed !== lastPassedSlice) {
+                        lastPassedSlice = passed;
+                        playTick();
+                        if (pointerMesh) pointerMesh.rotation.z = -0.18;
+                    }
+
+                    if (t < 1) {
+                        requestAnimationFrame(step);
+                    } else {
+                        isSpinning = false;
+                        // Bloquear EL PREMIO COMPLETO (todos los gajos con este giftId)
+                        if (winningGift) {
+                            winningGift.blocked = true;
+                        }
+                        saveState();
+                        refreshWheelTexture();
+                        renderGiftsList();
+                        playWin();
+
+                        document.getElementById('winner-name').textContent = winningGift ? winningGift.name : winningSlice.name;
+                        openModal('winner-modal');
+                        startFireworks();
+                    }
+                }
+
+                requestAnimationFrame(step);
+            }
+
+            /* =========================================================
+             * FUEGOS ARTIFICIALES (Canvas 2D con física y estelas)
+             * ========================================================= */
+            const fwCanvas = document.getElementById('fireworks-canvas');
+            const fwCtx = fwCanvas.getContext('2d');
+            let fwRunning = false;
+            let fwSpawning = false;
+            let fwLaunchTimer = null;
+            let fwRafId = null;
+            let rockets = [];
+            let sparks = [];
+
+            const FW_COLORS = [
+                '#FF2D55', '#FF9500', '#FFD60A', '#34C759',
+                '#00C7BE', '#007AFF', '#AF52DE', '#FFFFFF'
+            ];
+
+            function spawnRocket() {
+                const w = fwCanvas.width;
+                const h = fwCanvas.height;
+                const startX = w * (0.15 + Math.random() * 0.7);
+                const targetY = h * (0.12 + Math.random() * 0.36);
+                const color = FW_COLORS[Math.floor(Math.random() * FW_COLORS.length)];
+
+                rockets.push({
+                    x: startX,
+                    y: h + 10,
+                    vx: (Math.random() - 0.5) * 2.2,
+                    vy: -(9 + Math.random() * 4.5),
+                    targetY,
+                    color,
+                    trail: []
+                });
+            }
+
+            function explodeRocket(r) {
+                const count = 48 + Math.floor(Math.random() * 34);
+                const secondary = Math.random() > 0.45 ? FW_COLORS[Math.floor(Math.random() * FW_COLORS.length)] : r.color;
+
+                for (let i = 0; i < count; i++) {
+                    const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.15;
+                    const speed = 1.8 + Math.random() * 5.2;
+                    sparks.push({
+                        x: r.x,
+                        y: r.y,
+                        vx: Math.cos(angle) * speed,
+                        vy: Math.sin(angle) * speed,
+                        alpha: 1,
+                        decay: 0.011 + Math.random() * 0.012,
+                        color: i % 3 === 0 ? secondary : r.color,
+                        size: 2 + Math.random() * 2.2,
+                        trail: []
+                    });
+                }
+            }
+
+            function tickFireworks() {
+                if (!fwRunning) return;
+
+                // Desvanecimiento suave para crear efecto de estela
+                fwCtx.globalCompositeOperation = 'destination-out';
+                fwCtx.fillStyle = 'rgba(0, 0, 0, 0.2)';
+                fwCtx.fillRect(0, 0, fwCanvas.width, fwCanvas.height);
+                fwCtx.globalCompositeOperation = 'lighter';
+
+                // Actualizar cohetes
+                for (let i = rockets.length - 1; i >= 0; i--) {
+                    const r = rockets[i];
+                    r.trail.push({ x: r.x, y: r.y });
+                    if (r.trail.length > 6) r.trail.shift();
+
+                    r.x += r.vx;
+                    r.y += r.vy;
+                    r.vy += 0.12;
+
+                    fwCtx.beginPath();
+                    for (let t = 0; t < r.trail.length; t++) {
+                        const pt = r.trail[t];
+                        if (t === 0) fwCtx.moveTo(pt.x, pt.y);
+                        else fwCtx.lineTo(pt.x, pt.y);
+                    }
+                    fwCtx.strokeStyle = r.color;
+                    fwCtx.lineWidth = 2.5;
+                    fwCtx.stroke();
+
+                    fwCtx.beginPath();
+                    fwCtx.arc(r.x, r.y, 2.8, 0, Math.PI * 2);
+                    fwCtx.fillStyle = '#ffffff';
+                    fwCtx.fill();
+
+                    if (r.vy >= -0.5 || r.y <= r.targetY) {
+                        explodeRocket(r);
+                        rockets.splice(i, 1);
+                    }
+                }
+
+                // Actualizar chispas
+                for (let i = sparks.length - 1; i >= 0; i--) {
+                    const s = sparks[i];
+                    s.trail.push({ x: s.x, y: s.y });
+                    if (s.trail.length > 5) s.trail.shift();
+
+                    s.x += s.vx;
+                    s.y += s.vy;
+                    s.vx *= 0.982;
+                    s.vy = s.vy * 0.982 + 0.095; // Gravedad
+                    s.alpha -= s.decay;
+
+                    if (s.alpha <= 0) {
+                        sparks.splice(i, 1);
+                        continue;
+                    }
+
+                    fwCtx.save();
+                    fwCtx.globalAlpha = s.alpha;
+                    fwCtx.beginPath();
+                    for (let t = 0; t < s.trail.length; t++) {
+                        const pt = s.trail[t];
+                        if (t === 0) fwCtx.moveTo(pt.x, pt.y);
+                        else fwCtx.lineTo(pt.x, pt.y);
+                    }
+                    fwCtx.strokeStyle = s.color;
+                    fwCtx.lineWidth = s.size * 0.85;
+                    fwCtx.stroke();
+
+                    fwCtx.beginPath();
+                    fwCtx.arc(s.x, s.y, s.size, 0, Math.PI * 2);
+                    fwCtx.fillStyle = s.color;
+                    fwCtx.fill();
+                    fwCtx.restore();
+                }
+
+                // Si ya se dejó de lanzar cohetes y no quedan partículas, limpiar y detener
+                if (!fwSpawning && rockets.length === 0 && sparks.length === 0) {
+                    fwRunning = false;
+                    fwCtx.clearRect(0, 0, fwCanvas.width, fwCanvas.height);
+                    return;
+                }
+
+                fwRafId = requestAnimationFrame(tickFireworks);
+            }
+
+            function startFireworks() {
+                const { w, h } = getSafeSize();
+                fwCanvas.width = w;
+                fwCanvas.height = h;
+                rockets = [];
+                sparks = [];
+                fwSpawning = true;
+                fwRunning = true;
+
+                // Ráfaga inicial inmediata
+                spawnRocket();
+                setTimeout(() => { if (fwSpawning) spawnRocket(); }, 220);
+
+                if (fwLaunchTimer) clearInterval(fwLaunchTimer);
+                fwLaunchTimer = setInterval(() => {
+                    if (!fwSpawning) return;
+                    spawnRocket();
+                    if (Math.random() > 0.45) {
+                        setTimeout(() => { if (fwSpawning) spawnRocket(); }, 180);
+                    }
+                }, 700);
+
+                if (fwRafId) cancelAnimationFrame(fwRafId);
+                fwRafId = requestAnimationFrame(tickFireworks);
+            }
+
+            function stopFireworks() {
+                fwSpawning = false;
+                if (fwLaunchTimer) {
+                    clearInterval(fwLaunchTimer);
+                    fwLaunchTimer = null;
+                }
+            }
+
+            /* =========================================================
+             * TEMA (CLARO / OSCURO / AUTOMÁTICO POR HORA)
+             * ========================================================= */
+            function isSystemNightTime() {
+                const hour = new Date().getHours();
+                return hour < 7 || hour >= 19;
+            }
+
+            function applyTheme(mode) {
+                themeMode = mode;
+                const shouldBeDark = mode === 'dark' || (mode === 'auto' && isSystemNightTime());
+                isDarkActive = shouldBeDark;
+                document.documentElement.classList.toggle('dark', shouldBeDark);
+
+                document.querySelectorAll('.theme-btn').forEach(btn => {
+                    const active = btn.getAttribute('data-theme') === mode;
+                    btn.classList.toggle('bg-white', active && !shouldBeDark);
+                    btn.classList.toggle('bg-zinc-700', active && shouldBeDark);
+                    btn.classList.toggle('shadow-sm', active);
+                    btn.classList.toggle('text-gray-900', active && !shouldBeDark);
+                    btn.classList.toggle('text-white', active && shouldBeDark);
+                });
+
+                saveState();
+                refreshWheelTexture();
+            }
+
+            /* =========================================================
+             * INTERFAZ Y MODALES
+             * ========================================================= */
+            function openModal(id) {
+                const el = document.getElementById(id);
+                if (!el) return;
+                el.classList.remove('hidden');
+                el.classList.add('flex');
+            }
+
+            function closeModal(id) {
+                const el = document.getElementById(id);
+                if (!el) return;
+                el.classList.add('hidden');
+                el.classList.remove('flex');
+            }
+
+            function updateStatusUI() {
+                const totalGifts = gifts.length;
+                const availableGifts = gifts.filter(g => !g.blocked).length;
+
+                document.getElementById('counter-badge').textContent = `${availableGifts} / ${totalGifts}`;
+                document.getElementById('empty-overlay').style.opacity = totalGifts === 0 ? '1' : '0';
+                document.getElementById('empty-overlay').style.pointerEvents = totalGifts === 0 ? 'auto' : 'none';
+
+                const dot = document.getElementById('status-dot');
+                if (totalGifts === 0) {
+                    dot.className = 'w-2.5 h-2.5 rounded-full bg-gray-400';
+                } else if (availableGifts === 0) {
+                    dot.className = 'w-2.5 h-2.5 rounded-full bg-red-500';
+                } else {
+                    dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-500';
+                }
+
+                document.getElementById('btn-spin').disabled = isSpinning || totalGifts === 0;
+            }
+
+            function renderGiftsList() {
+                const list = document.getElementById('gifts-list');
+                list.innerHTML = '';
+
+                if (gifts.length === 0) {
+                    list.innerHTML = `
+                        <div class="text-center py-8 text-sm text-gray-400">
+                            No hay regalos agregados todavía.<br>Usa el formulario superior para añadir el primero.
+                        </div>`;
+                    return;
+                }
+
+                const totalWeight = gifts.reduce((acc, g) => acc + g.weight, 0);
+
+                gifts.forEach(g => {
+                    const prob = totalWeight > 0 ? Math.round((g.weight / totalWeight) * 100) : 0;
+                    const badge = g.blocked
+                        ? `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-zinc-900 text-zinc-400 border border-zinc-700">Bloqueado</span>`
+                        : `<span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">Disponible</span>`;
+
+                    const row = document.createElement('div');
+                    row.className = `flex items-center justify-between gap-3 p-3 rounded-2xl transition ${g.blocked ? 'bg-black/10 dark:bg-white/[0.03] opacity-75' : 'bg-black/5 dark:bg-white/5'}`;
+                    row.innerHTML = `
+                        <div class="flex items-center gap-3 min-w-0 flex-1">
+                            <span class="w-4 h-4 rounded-full shrink-0 border border-white/15" style="background:${g.blocked ? '#0a0a0a' : g.color}"></span>
+                            <div class="min-w-0 flex-1">
+                                <div class="flex items-center gap-2 flex-wrap">
+                                    <p class="text-sm font-medium truncate ${g.blocked ? 'line-through text-gray-500' : ''}">${g.name}</p>
+                                    ${badge}
+                                </div>
+                                <div class="flex items-center gap-1.5 mt-1 flex-wrap">
+                                    <button type="button" data-dec-id="${g.id}" class="w-6 h-6 rounded-lg bg-black/10 dark:bg-white/10 hover:bg-black/15 dark:hover:bg-white/20 text-xs font-bold flex items-center justify-center transition" title="Disminuir">-</button>
+                                    <input type="number" min="1" max="99" step="1" value="${g.weight}" data-weight-id="${g.id}"
+                                        class="w-12 px-1.5 py-0.5 rounded-lg bg-white/80 dark:bg-zinc-800 border border-black/10 dark:border-white/15 text-xs text-center font-semibold outline-none focus:border-apple-blue">
+                                    <button type="button" data-inc-id="${g.id}" class="w-6 h-6 rounded-lg bg-black/10 dark:bg-white/10 hover:bg-black/15 dark:hover:bg-white/20 text-xs font-bold flex items-center justify-center transition" title="Aumentar">+</button>
+                                    <span class="text-xs text-gray-500 dark:text-gray-400">rep. (${prob}%)</span>
+                                </div>
+                            </div>
+                        </div>
+                        <button type="button" data-del-id="${g.id}" class="p-2 rounded-xl text-red-500 hover:bg-red-500/15 transition shrink-0" title="Eliminar">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6M9 7V4a1 1 0 011-1h4a1 1 0 011 1v3m-9 0h10"></path>
+                            </svg>
+                        </button>
+                    `;
+                    list.appendChild(row);
+                });
+
+                function updateGiftWeight(id, newWeight) {
+                    const gift = gifts.find(item => item.id === id);
+                    if (!gift) return;
+                    const clamped = Math.max(1, Math.min(99, parseInt(newWeight, 10) || 1));
+                    gift.weight = clamped;
+                    saveState();
+                    buildSlices();
+                    refreshWheelTexture();
+                    renderGiftsList();
+                }
+
+                list.querySelectorAll('[data-dec-id]').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        const id = btn.getAttribute('data-dec-id');
+                        const gift = gifts.find(item => item.id === id);
+                        if (gift && gift.weight > 1) updateGiftWeight(id, gift.weight - 1);
+                    });
+                });
+
+                list.querySelectorAll('[data-inc-id]').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        const id = btn.getAttribute('data-inc-id');
+                        const gift = gifts.find(item => item.id === id);
+                        if (gift && gift.weight < 99) updateGiftWeight(id, gift.weight + 1);
+                    });
+                });
+
+                list.querySelectorAll('[data-weight-id]').forEach(input => {
+                    input.addEventListener('change', () => {
+                        updateGiftWeight(input.getAttribute('data-weight-id'), input.value);
+                    });
+                });
+
+                list.querySelectorAll('[data-del-id]').forEach(btn => {
+                    btn.addEventListener('click', () => {
+                        const id = btn.getAttribute('data-del-id');
+                        gifts = gifts.filter(g => g.id !== id);
+                        saveState();
+                        buildSlices();
+                        refreshWheelTexture();
+                        renderGiftsList();
+                    });
+                });
+            }
+
+            /* =========================================================
+             * EVENTOS
+             * ========================================================= */
+            document.getElementById('btn-settings').addEventListener('click', () => openModal('settings-modal'));
+            document.getElementById('btn-empty-open').addEventListener('click', () => openModal('settings-modal'));
+            document.getElementById('btn-close-settings').addEventListener('click', () => closeModal('settings-modal'));
+
+            document.getElementById('btn-close-winner').addEventListener('click', () => {
+                stopFireworks();
+                closeModal('winner-modal');
+            });
+
+            document.getElementById('btn-close-all-locked').addEventListener('click', () => closeModal('all-locked-modal'));
+            document.getElementById('btn-quick-settings').addEventListener('click', () => {
+                closeModal('all-locked-modal');
+                openModal('settings-modal');
+            });
+            document.getElementById('btn-quick-reset').addEventListener('click', () => {
+                gifts.forEach(g => { g.blocked = false; });
+                saveState();
+                refreshWheelTexture();
+                renderGiftsList();
+                closeModal('all-locked-modal');
+            });
+
+            document.getElementById('btn-spin').addEventListener('click', spinWheel);
+
+            document.getElementById('btn-sound').addEventListener('click', () => {
+                soundEnabled = !soundEnabled;
+                document.getElementById('icon-sound-on').classList.toggle('hidden', !soundEnabled);
+                document.getElementById('icon-sound-off').classList.toggle('hidden', soundEnabled);
+            });
+
+            document.querySelectorAll('.theme-btn').forEach(btn => {
+                btn.addEventListener('click', () => applyTheme(btn.getAttribute('data-theme')));
+            });
+
+            // Control de duración del giro (desplegable del 1 al 99, por defecto 5s)
+            const durationSelect = document.getElementById('select-spin-duration');
+            for (let s = 1; s <= 99; s++) {
+                const opt = document.createElement('option');
+                opt.value = String(s);
+                opt.textContent = `${s} s`;
+                if (s === 5) opt.selected = true;
+                durationSelect.appendChild(opt);
+            }
+            durationSelect.addEventListener('change', () => {
+                const parsed = parseInt(durationSelect.value, 10);
+                spinDurationSeconds = Math.max(1, Math.min(99, isNaN(parsed) ? 5 : parsed));
+                saveState();
+            });
+
+            document.getElementById('form-add-gift').addEventListener('submit', (e) => {
+                e.preventDefault();
+                const nameInput = document.getElementById('input-gift-name');
+                const qtyInput = document.getElementById('input-gift-qty');
+                const name = nameInput.value.trim();
+                const weight = Math.max(1, Math.min(99, parseInt(qtyInput.value, 10) || 1));
+
+                if (!name) return;
+
+                gifts.push({
+                    id: 'gift_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+                    name,
+                    weight,
+                    color: COLOR_PALETTE[gifts.length % COLOR_PALETTE.length],
+                    blocked: false
+                });
+
+                nameInput.value = '';
+                qtyInput.value = '1';
+
+                saveState();
+                buildSlices();
+                refreshWheelTexture();
+                renderGiftsList();
+            });
+
+            document.getElementById('btn-reset-locks').addEventListener('click', () => {
+                gifts.forEach(g => { g.blocked = false; });
+                saveState();
+                refreshWheelTexture();
+                renderGiftsList();
+            });
+
+            document.getElementById('btn-clear-all').addEventListener('click', () => {
+                gifts = [];
+                slices = [];
+                saveState();
+                refreshWheelTexture();
+                renderGiftsList();
+            });
+
+            /* Exportar / Importar JSON */
+            document.getElementById('btn-export-json').addEventListener('click', () => {
+                try {
+                    const payload = {
+                        version: 1,
+                        exportedAt: new Date().toISOString(),
+                        gifts,
+                        spinDurationSeconds,
+                        themeMode
+                    };
+                    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+                    const url = URL.createObjectURL(blob);
+                    const a = document.createElement('a');
+                    a.href = url;
+                    a.download = `ruleta-3d-respaldo-${new Date().toISOString().slice(0, 10)}.json`;
+                    document.body.appendChild(a);
+                    a.click();
+                    a.remove();
+                    URL.revokeObjectURL(url);
+                    showBackupFeedback('Respaldo JSON exportado correctamente.', false);
+                } catch (err) {
+                    showBackupFeedback('Error al exportar el respaldo JSON.', true);
+                }
+            });
+
+            const importInput = document.getElementById('input-import-json');
+            document.getElementById('btn-import-json').addEventListener('click', () => {
+                importInput.value = '';
+                importInput.click();
+            });
+
+            importInput.addEventListener('change', (e) => {
+                const file = e.target.files && e.target.files[0];
+                if (!file) return;
+
+                const reader = new FileReader();
+                reader.onload = () => {
+                    try {
+                        const data = JSON.parse(String(reader.result || ''));
+                        if (!data || !Array.isArray(data.gifts)) {
+                            throw new Error('Formato inválido');
+                        }
+
+                        gifts = data.gifts.map((g, i) => ({
+                            id: g.id || ('gift_' + Date.now() + '_' + i),
+                            name: String(g.name || 'Regalo').slice(0, 30),
+                            weight: Math.max(1, Math.min(99, parseInt(g.weight, 10) || 1)),
+                            color: g.color || COLOR_PALETTE[i % COLOR_PALETTE.length],
+                            blocked: Boolean(g.blocked)
+                        }));
+
+                        if (data.spinDurationSeconds !== undefined) {
+                            const parsedDur = parseInt(data.spinDurationSeconds, 10);
+                            if (!isNaN(parsedDur)) {
+                                spinDurationSeconds = Math.max(1, Math.min(99, parsedDur));
+                                durationSelect.value = String(spinDurationSeconds);
+                            }
+                        }
+
+                        if (data.themeMode === 'light' || data.themeMode === 'dark' || data.themeMode === 'auto') {
+                            themeMode = data.themeMode;
+                        }
+
+                        saveState();
+                        buildSlices();
+                        applyTheme(themeMode);
+                        renderGiftsList();
+                        updateStatusUI();
+                        showBackupFeedback(`Respaldo importado (${gifts.length} regalo${gifts.length === 1 ? '' : 's'}).`, false);
+                    } catch (err) {
+                        showBackupFeedback('El archivo JSON no es válido.', true);
+                    }
+                };
+                reader.readAsText(file);
+            });
+
+            /* =========================================================
+             * INICIALIZACIÓN SEGURA
+             * ========================================================= */
+            window.addEventListener('load', () => {
+                loadState();
+                durationSelect.value = String(spinDurationSeconds);
+                buildSlices();
+                initThree();
+                applyTheme(themeMode);
+                renderGiftsList();
+                updateStatusUI();
+            });
+        })();
+    </script>
+</body>
+</html>
